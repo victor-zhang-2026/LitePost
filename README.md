@@ -1,4 +1,4 @@
-# Post — Local Markdown Daily Notes for macOS
+# LitePost — Local Markdown Daily Notes for macOS
 
 **一键打开、按天沉淀、存储在本地的 macOS Markdown 快速记录工具。**
 
@@ -10,7 +10,7 @@
 
 ## 中文
 
-Post 让你随时唤起一个轻量输入窗口，把当天的想法快速保存为本地 Markdown。首次使用时选择存储目录；同一天的所有记录都会写入同一个 Markdown 文件，数据始终由你掌控。
+LitePost 让你随时唤起一个轻量输入窗口，把当天的想法快速保存为本地 Markdown。首次使用时选择存储目录；同一天的所有记录都会写入同一个 Markdown 文件，数据始终由你掌控。
 
 这些 Markdown 文件还可以交给任意 Agent 工具继续分析、汇总和洞察。
 
@@ -45,7 +45,7 @@ Post 让你随时唤起一个轻量输入窗口，把当天的想法快速保存
 
 ## English
 
-Post opens a lightweight capture window whenever you need it and saves your thoughts as local Markdown. Choose a storage folder on first launch; every entry from the same day is written to one Markdown file, keeping your data fully under your control.
+LitePost opens a lightweight capture window whenever you need it and saves your thoughts as local Markdown. Choose a storage folder on first launch; every entry from the same day is written to one Markdown file, keeping your data fully under your control.
 
 You can later use any Agent tool to analyze, summarize, and uncover insights from these Markdown files.
 
@@ -78,7 +78,7 @@ The window layout, shortcuts, unsaved-change prompts and local daily aggregation
 
 ## Built together
 
-Post is created by [Victor Zhang](https://github.com/victor-zhang-2026) and powered by [Hammerspoon](https://www.hammerspoon.org/), the open-source macOS automation platform that makes its native shortcuts, window, and local workflow possible.
+LitePost is created by [Victor Zhang](https://github.com/victor-zhang-2026) and powered by [Hammerspoon](https://www.hammerspoon.org/), the open-source macOS automation platform that makes its native shortcuts, window, and local workflow possible.
 
 ## License
 
