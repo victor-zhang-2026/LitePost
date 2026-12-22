@@ -29,3 +29,51 @@ test('nested lists stay nested', () => {
 test('pasted markup cannot create active HTML', () => {
     assert.doesNotMatch(context.markdownHTML('- <img src=x onerror=alert(1)>'), /<img/);
 });
+
+// Window-only key handlers with a stub WKWebView bridge. No active session required.
+function shortcuts(file, initial) {
+    const sent = [], events = {};
+    const state = {
+        window: {}, composing: false, pendingSave: null, lastSavedValue: initial,
+        value: initial, session: { file },
+        send(action, payload) { sent.push({action, ...payload}); },
+        getMarkdown() { return state.value; },
+        updateDirtyState() { state.dirty = state.value !== state.lastSavedValue; },
+        document: {
+            addEventListener(key, fn) { events[key] = fn; },
+            getElementById() { return this; }
+        }
+    };
+    const handlers = script.slice(script.indexOf('window.markSaved ='), script.indexOf('document.execCommand("defaultParagraphSeparator"'));
+    vm.runInNewContext(handlers, state);
+    return { state, sent, events, key(key, mods) {
+        events.keydown({key, metaKey: true, preventDefault() {}, ...mods});
+    }};
+}
+
+test('open is window-local and respects IME', () => {
+    const {key, events, sent} = shortcuts(null, '');
+    key('o', {isComposing: true}); key('o', {metaKey: false});
+    assert.equal(sent.length, 0);
+    key('o'); events.click(); key('w');
+    assert.deepEqual(sent.map(m => m.action), ['open', 'open', 'closeRequest']);
+});
+
+test('document saves preserve whitespace and support empty content', () => {
+    const {state, key, sent} = shortcuts('/notes/example.md', 'old');
+    key('s'); assert.equal(sent.length, 0);
+    state.value = '  **更新**  \n\n'; key('s');
+    assert.equal(sent[0].text, state.value);
+    state.value = ''; state.window.markSaved(true);
+    assert.equal(state.dirty, true);
+    key('s'); assert.equal(sent[1].text, '');
+    state.window.markSaved(false); assert.equal(state.dirty, true);
+    key('s'); state.window.markSaved(true); assert.equal(state.dirty, false);
+});
+
+test('capture keeps its own whitespace and empty-entry rules', () => {
+    const {state, key, sent} = shortcuts(null, '');
+    state.value = '   '; key('s'); assert.equal(sent.length, 0);
+    state.value = '    - 子项\n\n'; key('s');
+    assert.equal(sent[0].text, '    - 子项');
+});

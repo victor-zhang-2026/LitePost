@@ -7,7 +7,6 @@ HS_DIR="$HOME/.hammerspoon"
 SPOONS_DIR="$HS_DIR/Spoons"
 INIT_FILE="$HS_DIR/init.lua"
 START_MARKER="-- >>> Post installer >>>"
-END_MARKER="-- <<< Post installer <<<"
 
 printf "\nInstalling Post...\n\n"
 
@@ -22,30 +21,28 @@ if [ ! -d "$HAMMERSPOON_APP" ]; then
   exit 1
 fi
 
-mkdir -p "$SPOONS_DIR"
-rm -rf "$SPOONS_DIR/Post.spoon"
-cp -R "$SCRIPT_DIR/Post.spoon" "$SPOONS_DIR/Post.spoon"
-
-mkdir -p "$HS_DIR"
-touch "$INIT_FILE"
-
-# Backup current config before changing it
-if [ -s "$INIT_FILE" ]; then
-  TIMESTAMP="$(date +%Y%m%d-%H%M%S)"
-  cp "$INIT_FILE" "$INIT_FILE.post-backup-$TIMESTAMP"
+# Upgrades replace the Spoon code only. Keep the capture folder and custom bindings.
+SPOON="$SPOONS_DIR/Post.spoon"
+SOURCE="$SCRIPT_DIR/Post.spoon/init.lua"
+if [ ! -s "$SOURCE" ]; then
+  echo "Missing Post.spoon/init.lua. Extract the entire ZIP and try again."
+  exit 1
 fi
+mkdir -p "$SPOON"
+STAMP="$(date +%Y%m%d-%H%M%S)-$$"
+if [ -f "$SPOON/init.lua" ] && ! cmp -s "$SOURCE" "$SPOON/init.lua"; then
+  cp -p "$SPOON/init.lua" "$HS_DIR/Post.spoon-init.lua.backup-$STAMP"
+fi
+STAGED="$(mktemp "$SPOON/.install.XXXXXX")"
+trap 'rm -f "$STAGED"' EXIT
+cp "$SOURCE" "$STAGED"
+mv "$STAGED" "$SPOON/init.lua"
 
-# Remove all older Post installer blocks, then write exactly one clean block
-TMP_FILE="$(mktemp)"
-awk -v start="$START_MARKER" -v end="$END_MARKER" '
-  $0 == start { skipping = 1; next }
-  $0 == end   { skipping = 0; next }
-  !skipping   { print }
-' "$INIT_FILE" > "$TMP_FILE"
-
-mv "$TMP_FILE" "$INIT_FILE"
-
-cat >> "$INIT_FILE" <<'BLOCK'
+if [ ! -f "$INIT_FILE" ] || ! grep -Fqx -- "$START_MARKER" "$INIT_FILE"; then
+  if [ -s "$INIT_FILE" ]; then
+    cp -p "$INIT_FILE" "$INIT_FILE.post-backup-$STAMP"
+  fi
+  cat >> "$INIT_FILE" <<'BLOCK'
 
 -- >>> Post installer >>>
 hs.loadSpoon("Post")
@@ -55,6 +52,7 @@ spoon.Post:bindHotkeys({
 })
 -- <<< Post installer <<<
 BLOCK
+fi
 
 # Restart Hammerspoon so the new config loads immediately
 osascript -e 'tell application "Hammerspoon" to quit' >/dev/null 2>&1 || true
@@ -62,11 +60,10 @@ sleep 1
 open -a Hammerspoon
 
 printf "\nPost installed.\n\n"
-echo "Press Option + D to open Post."
+echo "Press Option + D to open LitePost, then Command + O to edit a Markdown file."
 echo "The first time it opens, choose your Markdown storage folder."
 echo
-echo "To change the storage folder later, delete ~/.hammerspoon/Post.storage"
-echo "Then press Option + D and choose a new folder."
+echo "To change the capture folder later, run spoon.Post:chooseStoragePath() in Hammerspoon Console."
 echo
 read -n 1 -s -r -p "Press any key to close..."
 echo

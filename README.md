@@ -4,7 +4,7 @@
 
 **A fast, local-first Markdown daily note tool for macOS.**
 
-[Victor Zhang](https://github.com/victor-zhang-2026) × [Hammerspoon](https://www.hammerspoon.org/) · v1.2.0
+[Victor Zhang](https://github.com/victor-zhang-2026) × [Hammerspoon](https://www.hammerspoon.org/) · v1.3.0
 
 ---
 
@@ -17,15 +17,22 @@ LitePost 让你随时唤起一个轻量输入窗口，把当天的想法快速�
 ### 安装
 
 1. 安装 [Hammerspoon](https://github.com/Hammerspoon/hammerspoon/releases)。
-2. 下载并解压 `Post-v1.2.0.zip`。
+2. 下载并解压 [Post-v1.3.0.zip](https://github.com/victor-zhang-2026/LitePost/releases/download/v1.3.0/Post-v1.3.0.zip)。升级前请先保存正在编辑的内容，安装会重启 Hammerspoon。
 3. 双击 `Install Post.command`。
 4. 按 `⌥D`，首次打开时选择 Markdown 存储目录。
 
 ### 快捷键
 
-- `⌥D` — 打开
-- `⌘S` — 保存
+- `⌥D` — 调出或聚焦 LitePost
+- `⌘O` — 在窗口内打开本地 Markdown 文件
+- `⌘S` — 保存并保持窗口打开
 - `⌘W` — 关闭
+
+### 打开已有文档
+
+按 `⌘O` 或点击左下角「打开」，选择任意 UTF-8 编码的 `.md` 文件。顶部会显示文件名。按 `⌘S` 写回原文件，保留原有时间戳。按 `⌘W` 关闭，再按 `⌥D` 即可快速记录。
+
+切换或关闭时，如果有未保存的修改，LitePost 会先提醒你。如果其他程序改动了原文件，LitePost 会保留窗口中的内容并停止写入。遇到行内显示会改变原文格式的文档时，编辑区会直接显示 Markdown 源文。
 
 ### Markdown 编辑
 
@@ -41,7 +48,7 @@ LitePost 让你随时唤起一个轻量输入窗口，把当天的想法快速�
 
 窗口布局、打开/保存/关闭快捷键、未保存提醒和每天一个本地 Markdown 文件的方式保持不变。无额外依赖。
 
-验收步骤与结果见 [本机验收清单](LOCAL-ACCEPTANCE.md)。本地检查：`node --test tests/editor.test.cjs`；真实 WebKit 检查脚本：`tests/editor-webkit.js`。
+测试范围与步骤见 [本机验收清单](LOCAL-ACCEPTANCE.md)。本地检查：`node --test tests/editor.test.cjs`；真实 WebKit 检查脚本：`tests/editor-webkit.js`。
 
 ## English
 
@@ -52,15 +59,20 @@ You can later use any Agent tool to analyze, summarize, and uncover insights fro
 ### Install
 
 1. Install [Hammerspoon](https://github.com/Hammerspoon/hammerspoon/releases).
-2. Download and unzip `Post-v1.2.0.zip`.
+2. Save any open edits, then download and unzip `Post-v1.3.0.zip`. Installation restarts Hammerspoon.
 3. Double-click `Install Post.command`.
 4. Press `⌥D` and choose your Markdown storage folder on first launch.
 
 ### Shortcuts
 
-- `⌥D` — Open
+- `⌥D` — Open or focus LitePost
+- `⌘O` — Open a local Markdown file in the editor
 - `⌘S` — Save
 - `⌘W` — Close
+
+### Edit an existing file
+
+Press `⌘O` in LitePost and choose a UTF-8 `.md` file. Press `⌘S` to save it in place without adding a timestamp. Close the window and press `⌥D` for a new entry. LitePost warns about unsaved changes and stops a save if the original file changed on disk. It falls back to source editing when inline formatting would alter the original text.
 
 ### Markdown editing
 

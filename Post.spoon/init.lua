@@ -2,7 +2,7 @@ local obj = {}
 obj.__index = obj
 
 obj.name = "Post"
-obj.version = "1.2.0"
+obj.version = "1.3.0"
 obj.author = "Victor Zhang × Hammerspoon"
 obj.license = "MIT"
 
@@ -11,6 +11,8 @@ local STORAGE_KEY = "Post.storagePath"
 obj.captureView = nil
 obj.isDirty = false
 obj.currentPost = nil
+obj.document = nil
+obj.pageID = 0
 obj.handlingClose = false
 
 -- Storage -------------------------------------------------
@@ -97,20 +99,12 @@ local function readFile(path)
     return content
 end
 
-local function writeFile(path, content)
-    local f = io.open(path, "w")
-    if not f then return false end
-    f:write(content)
-    f:close()
-    return true
-end
-
-local function appendFile(path, content)
-    local f = io.open(path, "a")
-    if not f then return false end
-    f:write(content)
-    f:close()
-    return true
+local function writeFile(path, content, mode)
+    local f, err = io.open(path, mode or "wb")
+    if not f then return false, err end
+    local wrote, writeError = f:write(content)
+    local closed, closeError = f:close()
+    return wrote ~= nil and closed == true, writeError or closeError
 end
 
 local function findLastPlain(text, target)
@@ -129,8 +123,24 @@ local function makeBlock(time, text)
     return "## " .. time .. "\n\n" .. text .. "\n\n"
 end
 
+-- A daily file edited by hand may have lost its final blank line.
+local function appendEntry(path, block)
+    local f = io.open(path, "rb")
+    if not f then return false end
+    local size = f:seek("end")
+    if not size or not f:seek("set", math.max(0, size - 4)) then f:close(); return false end
+    local tail = f:read("*a")
+    f:close()
+    if not tail then return false end
+    tail = tail:gsub("\r\n?", "\n")
+    local gap = ""
+    if size > 0 and not tail:match("\n\n$") then gap = tail:match("\n$") and "\n" or "\n\n" end
+    return writeFile(path, gap .. block, "ab")
+end
+
 -- Save ----------------------------------------------------
 function obj:savePost(text)
+    if self.document then return false end
     if not text or text:match("^%s*$") then return false end
 
     local dir = self:getStoragePath()
@@ -144,7 +154,7 @@ function obj:savePost(text)
 
         local ok
         if hs.fs.attributes(path) then
-            ok = appendFile(path, block)
+            ok = appendEntry(path, block)
         else
             ok = writeFile(path, "# " .. date .. "\n\n" .. block)
         end
@@ -182,6 +192,56 @@ function obj:savePost(text)
     return true
 end
 
+-- Whole documents never pass through the daily entry writer.
+local function documentError(message)
+    hs.dialog.blockAlert("LitePost", message, "确定", nil, "warning")
+    return false
+end
+
+local function loadDocument(path)
+    path = hs.fs.pathToAbsolute(path)
+    if not path or not path:lower():match("%.md$") or hs.fs.attributes(path, "mode") ~= "file" then
+        return nil, "请选择一个可访问的 Markdown 文件（.md）。"
+    end
+    local bytes = readFile(path)
+    if not bytes then return nil, "无法读取文件，请检查访问权限。" end
+    if bytes:find("\0", 1, true) or not utf8.len(bytes) then
+        return nil, "请先将文件转换为 UTF-8 编码。"
+    end
+    local bom = bytes:match("^\239\187\191") or ""
+    local newline = bytes:match("\r\n") or bytes:match("[\r\n]") or "\n"
+    local text = bytes:sub(#bom + 1):gsub("\r\n?", "\n")
+    return { path = path, original = bytes, bom = bom, newline = newline }, text
+end
+
+function obj:saveDocument(text)
+    local doc = self.document
+    if not doc or type(text) ~= "string" then return false end
+    local conflict = "原文件已被修改、移动或删除。已保留当前编辑内容，请先复制修改，再重新打开文件。"
+    if readFile(doc.path) ~= doc.original then return documentError(conflict) end
+    local bytes = doc.bom .. text:gsub("\n", doc.newline)
+    if bytes == doc.original then return true end
+
+    -- Stage next to the original so replacement is atomic and retains its permissions.
+    local folder = doc.path:match("^(.*/)")
+    local tmp = folder .. ".litepost-" .. hs.host.uuid() .. ".tmp"
+    local copy = hs.task.new("/bin/cp", nil, {"-p", doc.path, tmp})
+    if not copy or not copy:start() then return documentError("无法准备保存，请检查文件夹权限。") end
+    copy:waitUntilExit()
+    local ok, err
+    if copy:terminationStatus() == 0 then
+        ok, err = writeFile(tmp, bytes)
+        if ok and readFile(doc.path) ~= doc.original then ok, err = false, conflict end
+        if ok then ok, err = os.rename(tmp, doc.path) end
+    end
+    if not ok then
+        os.remove(tmp)
+        return documentError(err or "无法保存文件，请检查文件夹权限或可用空间。")
+    end
+    doc.original = bytes
+    return true
+end
+
 -- UI ------------------------------------------------------
 local html = [[
 <!DOCTYPE html>
@@ -201,10 +261,11 @@ body {
 }
 .titlebar {
     height: 52px; min-height: 52px; display: flex; align-items: center;
-    padding-left: 82px; padding-top: 6px;
+    padding: 6px 20px 0 82px; gap: 12px;
     background: #242426; border-bottom: 1px solid #3A3A3C;
     color: #F5F5F7; font-size: 15px; font-weight: 600; user-select: none;
 }
+#filename { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #c7c7cc; font-weight: 400; }
 #post {
     flex: 1; min-height: 0; width: 100%; padding: 28px 36px; overflow-y: auto;
     white-space: pre-wrap; overflow-wrap: anywhere;
@@ -230,21 +291,35 @@ body {
     color: #8E8E93; font-size: 12px; user-select: none;
 }
 .key { color: #D1D1D6; }
+.footer button {
+    font: inherit; color: #B6B6BC; background: none; border: 0; padding: 6px 0;
+    margin-right: auto; cursor: pointer;
+}
+.footer button:hover, .footer button:focus-visible { color: #fff; }
+textarea#post { resize: none; font: 16px/1.7 ui-monospace, Menlo, monospace; }
 </style>
 </head>
 <body>
-<div class="titlebar">Post</div>
+<div class="titlebar">Post<span id="filename" dir="auto"></span></div>
 <div id="post" contenteditable="true" role="textbox" aria-label="记录" aria-multiline="true" data-empty="true" spellcheck="false"></div>
 <div class="footer">
+    <button id="open" type="button" title="打开 Markdown 文件"><span class="key">⌘O</span>&nbsp; 打开</button>
     <span class="key">⌘S</span>&nbsp;保存
     &nbsp;&nbsp;·&nbsp;&nbsp;
     <span class="key">⌘W</span>&nbsp;关闭
 </div>
 <script>
+const session = {id: 0};
 const editor = document.getElementById("post");
 let lastSavedValue = "";
 let converting = false;
 let composing = false;
+let sourceField = null;
+let pendingSave = null;
+
+function send(action, data = {}) {
+    window.webkit.messageHandlers.capture.postMessage({ pageID: session.id, action, ...data });
+}
 
 function escapeHTML(text) {
     return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -320,6 +395,7 @@ function inlineMarkdown(node) {
 function blockText(node) { return inlineMarkdown(node).replace(/\n$/, ""); }
 
 function getMarkdown(root = editor) {
+    if (sourceField && root === editor) return sourceField.value;
     function listLines(list, indent) {
         const result = [];
         for (const item of list.children) {
@@ -354,12 +430,13 @@ function getMarkdown(root = editor) {
         flush();
         return result;
     }
-    return blocks(root).join("\n").replace(/\n+$/, "");
+    const text = blocks(root).join("\n");
+    return session.file ? text : text.replace(/\n+$/, "");
 }
 
 function updateDirtyState() {
     editor.dataset.empty = editor.textContent.replace(/\u200b/g, "") === "" && !editor.querySelector("li,h1,h2,h3,h4,h5,h6");
-    window.webkit.messageHandlers.capture.postMessage({ action: "dirty", dirty: getMarkdown() !== lastSavedValue });
+    send("dirty", {dirty: getMarkdown() !== lastSavedValue});
 }
 
 function currentBlock() {
@@ -480,20 +557,51 @@ editor.addEventListener("keydown", e => {
     }
 });
 
-window.markSaved = function() { lastSavedValue = getMarkdown(); updateDirtyState(); };
-window.resetPost = function() { editor.innerHTML = ""; lastSavedValue = ""; updateDirtyState(); };
+// Only acknowledge the text that actually reached disk, even if typing continued.
+window.markSaved = function(ok = true) {
+    if (ok) lastSavedValue = pendingSave ?? getMarkdown();
+    pendingSave = null;
+    updateDirtyState();
+};
+
+function openMarkdown() {
+    if (pendingSave === null && !composing) send("open");
+}
+document.getElementById("open").addEventListener("click", openMarkdown);
 
 document.addEventListener("keydown", e => {
-    if (e.metaKey && !e.ctrlKey && e.key.toLowerCase() === "s") {
-        e.preventDefault();
-        const text = getMarkdown().trimEnd();
-        if (text.trim()) window.webkit.messageHandlers.capture.postMessage({ action: "save", text });
-    } else if (e.metaKey && !e.ctrlKey && e.key.toLowerCase() === "w") {
-        e.preventDefault(); window.webkit.messageHandlers.capture.postMessage({ action: "closeRequest" });
-    }
+    if (!e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || composing || e.isComposing) return;
+    const key = e.key.toLowerCase();
+    if (!["o", "s", "w"].includes(key)) return;
+    e.preventDefault();
+    if (e.repeat || pendingSave !== null) return;
+    if (key === "o") return openMarkdown();
+    if (key === "w") return send("closeRequest");
+    const value = getMarkdown();
+    if (session.file ? value === lastSavedValue : !value.trim()) return;
+    pendingSave = value;
+    send("save", {text: session.file ? value : value.trimEnd()});
 });
 document.execCommand("defaultParagraphSeparator", false, "div");
+if (session.file) {
+    const label = document.getElementById("filename");
+    label.textContent = session.file.split("/").pop();
+    label.title = session.file;
+    lastSavedValue = session.text;
+    editor.innerHTML = markdownHTML(session.text);
+    // If rendering would rewrite the user's Markdown, edit the exact source instead.
+    if (getMarkdown() !== session.text) {
+        sourceField = document.createElement("textarea");
+        sourceField.id = "post";
+        sourceField.spellcheck = false;
+        sourceField.setAttribute("aria-label", "Markdown 源文");
+        sourceField.value = session.text;
+        sourceField.addEventListener("input", updateDirtyState);
+        editor.replaceWith(sourceField);
+    }
+}
 updateDirtyState();
+document.getElementById("post").focus();
 </script>
 
 </body>
@@ -501,13 +609,44 @@ updateDirtyState();
 ]]
 
 -- State ---------------------------------------------------
-function obj:resetCurrentPost()
-    self.isDirty = false
-    self.currentPost = nil
-    if self.captureView then
-        -- A fresh document also clears WebKit undo history between records.
-        self.captureView:html(html)
+-- Give each file its own WebKit undo history. Treat paths and contents as data.
+function obj:loadEditor(doc, text)
+    local id = self.pageID + 1
+    local payload = hs.json.encode({id = id, file = doc and doc.path, text = text})
+    if not payload then return documentError("无法载入文档。") end
+    payload = payload:gsub("<", "\\u003c"):gsub("\u{2028}", "\\u2028"):gsub("\u{2029}", "\\u2029")
+    local page = html:gsub("const session = {id: 0};", function()
+        return "const session = " .. payload .. ";"
+    end, 1)
+    self.pageID, self.document = id, doc
+    self.currentPost, self.isDirty = nil, false
+    self.captureView:html(page)
+    return true
+end
+
+function obj:openDocument()
+    if self.handlingClose or not self.captureView then return end
+    local dir = self.document and self.document.path:match("^(.+)/") or readStoragePath()
+    local selected = hs.dialog.chooseFileOrFolder(
+        "打开 Markdown 文件", dir or os.getenv("HOME"), true, false, false, {"md"}, true
+    )
+    local path = selected and (selected[1] or selected["1"])
+    if path then
+        local doc, text = loadDocument(path)
+        if not doc then
+            documentError(text)
+        elseif not self.isDirty or hs.dialog.blockAlert(
+            "当前内容尚未保存", "打开所选文件会放弃未保存的修改。",
+            "继续编辑", "放弃并打开", "warning"
+        ) == "放弃并打开" then
+            self:loadEditor(doc, text)
+        end
     end
+    self:focusEditor()
+end
+
+function obj:resetCurrentPost()
+    if self.captureView then self:loadEditor(nil, nil) end
 end
 
 function obj:focusEditor()
@@ -555,17 +694,22 @@ local controller = hs.webview.usercontent.new("capture")
 
 controller:setCallback(function(message)
     local data = message.body
+    if type(data) ~= "table" or data.pageID ~= obj.pageID then return end
 
-    if data.action == "save" then
-        local ok = obj:savePost(data.text)
-        if ok then
-            obj.isDirty = false
-            if obj.captureView then
-                obj.captureView:evaluateJavaScript([[
-                    if (window.markSaved) { window.markSaved(); }
-                ]])
-            end
+    if data.action == "open" then
+        obj:openDocument()
+    elseif data.action == "save" then
+        local ok
+        if obj.document then
+            ok = obj:saveDocument(data.text)
+        else
+            ok = obj:savePost(data.text)
         end
+        if ok then obj.isDirty = false end
+        obj.captureView:evaluateJavaScript(
+            ("if (window.markSaved && session.id === %d) window.markSaved(%s);")
+                :format(obj.pageID, ok and "true" or "false")
+        )
     elseif data.action == "dirty" then
         obj.isDirty = data.dirty == true
     elseif data.action == "closeRequest" then
@@ -637,11 +781,7 @@ end
 
 -- Public --------------------------------------------------
 function obj:show()
-    local dir = self:getStoragePath()
-
-    if not dir then
-        return
-    end
+    if not self.document and not self:getStoragePath() then return end
 
     if not self.captureView then
         self:createCaptureView()
